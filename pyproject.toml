@@ -11,6 +11,7 @@ requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
+  "autoray==0.7.2",
   "numpy==2.2.6",
   "pandas==2.3.3",
   "pennylane==0.42.3",
@@ -26,6 +27,7 @@ test = ["pytest>=8.3,<9"]
 quankan-train = "quankan.training.cli:main"
 quankan-smoke = "quankan.smoke:main"
 quankan-size = "quankan.model_size:main"
+quankan-compare = "quankan.evaluation.statistics:main"
 
 [tool.setuptools.package-data]
 quankan = ["resources/*.json", "resources/*.locs"]

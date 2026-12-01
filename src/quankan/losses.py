@@ -125,27 +125,33 @@ def compute_losses(
     subject_ids: Tensor,
     num_classes: int,
     weights: LearnableLossWeights,
+    disabled: frozenset[str] | set[str] = frozenset(),
 ) -> tuple[Tensor, dict[str, Tensor]]:
     """Compute Eq.40; six auxiliary coefficients receive autograd gradients."""
-    probabilities = F.softmax(outputs["classical_logits"].detach(), dim=-1)
-    residual_target = (
-        F.one_hot(labels, num_classes).to(probabilities.dtype) - probabilities
-    )
-    terms = {
-        "emotion": F.cross_entropy(outputs["emotion_logits"], labels),
-        "classical": F.cross_entropy(outputs["classical_logits"], labels),
-        "frontend": F.cross_entropy(outputs["frontend_logits"], labels),
-        "subject": F.cross_entropy(outputs["subject_logits"], subject_ids),
-        "supcon": supervised_contrastive_loss(
-            outputs["embedding"], labels, temperature=0.07
-        ),
-        "prototype": cross_subject_prototype_loss(
+    terms = {"emotion": F.cross_entropy(outputs["emotion_logits"], labels)}
+    for name, key, targets in (
+        ("classical", "classical_logits", labels),
+        ("frontend", "frontend_logits", labels),
+        ("subject", "subject_logits", subject_ids),
+    ):
+        if name not in disabled:
+            terms[name] = F.cross_entropy(outputs[key], targets)
+    if "supcon" not in disabled:
+        terms["supcon"] = supervised_contrastive_loss(outputs["embedding"], labels)
+    if "prototype" not in disabled:
+        terms["prototype"] = cross_subject_prototype_loss(
             outputs["embedding"], labels, subject_ids, num_classes
-        ),
-        "quantum": F.mse_loss(outputs["quantum_auxiliary_logits"], residual_target),
-    }
+        )
+    if "quantum" not in disabled:
+        probabilities = F.softmax(outputs["classical_logits"].detach(), dim=-1)
+        residual_target = (
+            F.one_hot(labels, num_classes).to(probabilities.dtype) - probabilities
+        )
+        terms["quantum"] = F.mse_loss(
+            outputs["quantum_auxiliary_logits"], residual_target
+        )
     coefficients = weights()
     total = terms["emotion"] + sum(
-        coefficients[name] * terms[name] for name in coefficients
+        coefficients[name] * term for name, term in terms.items() if name != "emotion"
     )
     return total, terms

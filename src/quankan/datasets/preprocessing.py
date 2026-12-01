@@ -8,21 +8,42 @@ import numpy as np
 def standardize_from_source(
     features: np.ndarray, source_indices: np.ndarray
 ) -> tuple[np.ndarray, list[float], list[float]]:
+    means, standard_deviations = fit_standardizer(features[source_indices])
+    return (
+        apply_standardizer(features, means, standard_deviations),
+        means,
+        standard_deviations,
+    )
+
+
+def trim_padding(features: np.ndarray) -> np.ndarray:
+    """Set the time dimension using only trials in this partition."""
+    valid = np.any(features != 0, axis=(2, 3))
+    if not valid.any(axis=1).all():
+        raise ValueError("each trial must contain at least one nonzero window")
+    return features[:, : np.flatnonzero(valid.any(axis=0))[-1] + 1]
+
+
+def _valid_windows(features: np.ndarray) -> np.ndarray:
     if features.ndim != 4 or not np.isfinite(features).all():
         raise ValueError("features must be finite [trials,time,electrodes,bands]")
-    if source_indices.size == 0:
-        raise ValueError("source training indices cannot be empty")
-    valid = np.any(np.abs(features) > 0, axis=(2, 3))
-    source_valid = valid[source_indices]
-    means, standard_deviations = [], []
-    for band in range(features.shape[-1]):
-        values = features[source_indices, :, :, band][source_valid]
-        if values.size == 0:
-            raise ValueError("source training trials contain no valid windows")
-        means.append(float(values.mean()))
-        standard_deviations.append(float(max(values.std(), 1e-4)))
-    standardized = features.copy()
-    for band, (mean, standard_deviation) in enumerate(zip(means, standard_deviations)):
-        values = (standardized[:, :, :, band] - mean) / standard_deviation
-        standardized[:, :, :, band] = np.where(valid[:, :, None], values, 0.0)
-    return standardized, means, standard_deviations
+    return np.any(features != 0, axis=(2, 3))
+
+
+def fit_standardizer(features: np.ndarray) -> tuple[list[float], list[float]]:
+    valid = _valid_windows(features)
+    if not valid.any():
+        raise ValueError("source training trials contain no valid windows")
+    values = features[valid].reshape(-1, features.shape[-1])
+    return values.mean(axis=0, dtype=np.float64).tolist(), (
+        values.std(axis=0, dtype=np.float64).clip(min=1e-4).tolist()
+    )
+
+
+def apply_standardizer(
+    features: np.ndarray, means: list[float], standard_deviations: list[float]
+) -> np.ndarray:
+    valid = _valid_windows(features)
+    output = features.copy()
+    output[valid] = (features[valid] - means) / standard_deviations
+    return output

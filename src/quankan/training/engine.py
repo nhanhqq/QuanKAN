@@ -6,14 +6,17 @@ import argparse
 import copy
 import json
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 import torch
 from sklearn.model_selection import train_test_split
 from torch.utils.data import DataLoader
 
+from ..ablations import DISABLED_LOSSES
 from ..augmentation import RobustEEGAugment
-from ..datasets import EEGDataset, EEGSubjectDataset, standardize_from_source
+from ..datasets import EEGDataset, EEGSubjectDataset
+from ..datasets.preprocessing import apply_standardizer, fit_standardizer, trim_padding
 from ..evaluation.metrics import evaluate
 from ..losses import LearnableLossWeights, compute_losses
 from ..models.network import QuanKAN
@@ -39,6 +42,8 @@ def train_fold(
     device: torch.device,
 ) -> dict:
     seed_everything(seed)
+    variant = args.variant
+    disabled_losses = DISABLED_LOSSES.get(variant, frozenset())
     checkpoint_dir = output_dir / "checkpoints" / target_subject
     checkpoint_path = checkpoint_dir / f"seed_{seed}.pt"
     if checkpoint_path.exists():
@@ -59,9 +64,14 @@ def train_fold(
         stratify=labels[source_indices],
         random_state=seed,
     )
-    standardized, feature_mean, feature_std = standardize_from_source(
-        features, train_indices
-    )
+    train_features = trim_padding(features[train_indices])
+    feature_mean, feature_std = fit_standardizer(train_features)
+
+    def heldout_dataset(indices: np.ndarray) -> EEGDataset:
+        partition = trim_padding(features[indices])
+        scaled = apply_standardizer(partition, feature_mean, feature_std)
+        return EEGDataset(scaled, labels[indices])
+
     source_subjects = sorted(
         {subjects[index] for index in source_indices}, key=_subject_number
     )
@@ -82,28 +92,23 @@ def train_fold(
     )
     train_loader = DataLoader(
         EEGSubjectDataset(
-            standardized[train_indices],
+            apply_standardizer(train_features, feature_mean, feature_std),
             labels[train_indices],
             train_subject_ids,
             transform=augmenter,
+            augmentation_seed=seed,
         ),
         batch_size=args.batch_size,
         shuffle=True,
+        generator=torch.Generator().manual_seed(seed),
         num_workers=args.workers,
     )
     validation_loader = DataLoader(
-        EEGDataset(standardized[validation_indices], labels[validation_indices]),
+        heldout_dataset(validation_indices),
         batch_size=args.batch_size,
         shuffle=False,
         num_workers=args.workers,
     )
-    test_loader = DataLoader(
-        EEGDataset(standardized[target_indices], labels[target_indices]),
-        batch_size=args.batch_size,
-        shuffle=False,
-        num_workers=args.workers,
-    )
-
     model = QuanKAN(
         adjacency=torch.as_tensor(adjacency),
         num_classes=num_classes,
@@ -111,10 +116,13 @@ def train_fold(
         quantum_device=args.quantum_device,
         spatial_tokens=args.spatial_tokens,
         embedding_dim=args.embedding_dim,
+        variant=variant,
     ).to(device)
     initialization = args.loss_weight_initialization
     loss_weights = LearnableLossWeights(initialization).to(device)
     training_settings = {
+        "variant": variant,
+        "disabled_losses": sorted(disabled_losses),
         "source_authority": SOURCE_AUTHORITY,
         "loss_weight_provenance": "author correction: learnable; initial values and clamp parameterization restored from original release",
         "loss_weight_parameterization": "lambda = max(raw_lambda, 0)",
@@ -126,10 +134,16 @@ def train_fold(
             "source_validation": "stratified 80/20 trial split by default",
             "normalization": "train-fold-only population statistics per band",
             "augmentation_application": "V4 probability 0.85 by default",
-            "gat": "V4 dense attention, 8 heads and dropout 0.30",
+            "gat": "8 heads, fixed affinity log prior and dropout 0.30",
+            "padding": "maximum valid sequence length within each partition",
             "selected_schedule": "validation and test use the selected epoch's quantum warm-up",
         },
         "runtime_versions": runtime_versions(),
+        "device": str(device),
+        "cuda_device_name": torch.cuda.get_device_name(device)
+        if device.type == "cuda"
+        else None,
+        "cpu_threads": torch.get_num_threads(),
         "source_subjects": source_subjects,
         "num_emotion_classes": num_classes,
         "subject_to_index": subject_to_index,
@@ -172,6 +186,16 @@ def train_fold(
         "channel_drop": 0.05,
         "time_mask": 0.10,
         "band_drop": 0.15,
+        "validation_fraction": 0.2,
+        "augmentation_probability": 0.85,
+        "loss_weight_initialization": {
+            "classical": 0.20,
+            "frontend": 0.25,
+            "subject": 0.20,
+            "supcon": 0.08,
+            "prototype": 0.05,
+            "quantum": 0.15,
+        },
     }
     deviations = {
         name: {"manuscript": value, "actual": training_settings[name]}
@@ -220,6 +244,9 @@ def train_fold(
     best_weight_state = None
     best_quantum_strength = 0.0
     epoch_history = []
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
+    training_start = perf_counter()
     for epoch in range(args.epochs):
         model.train()
         loss_weights.train()
@@ -236,7 +263,12 @@ def train_fold(
                 quantum_strength=quantum_strength,
             )
             loss, _ = compute_losses(
-                outputs, targets, batch_subject_ids, num_classes, loss_weights
+                outputs,
+                targets,
+                batch_subject_ids,
+                num_classes,
+                loss_weights,
+                disabled_losses,
             )
             loss.backward()
             optimizer.step()
@@ -270,8 +302,20 @@ def train_fold(
 
     if best_model_state is None or best_weight_state is None:
         raise RuntimeError("source-subject validation did not select a checkpoint")
+    training_seconds = perf_counter() - training_start
+    peak_cuda_bytes = (
+        torch.cuda.max_memory_allocated(device) if device.type == "cuda" else None
+    )
     model.load_state_dict(best_model_state)
     loss_weights.load_state_dict(best_weight_state)
+    test_loader = DataLoader(
+        heldout_dataset(target_indices),
+        batch_size=args.batch_size,
+        shuffle=False,
+        num_workers=args.workers,
+    )
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
     test_metrics = evaluate(
         model, test_loader, device, quantum_strength=best_quantum_strength
     )
@@ -292,6 +336,17 @@ def train_fold(
         "validation_accuracy": best_accuracy,
         "learned_loss_weights": loss_weights.as_dict(),
         "test_evaluations": 1,
+        "runtime": {
+            "training_validation_seconds": training_seconds,
+            "peak_training_validation_cuda_allocated_bytes": peak_cuda_bytes,
+            "peak_test_cuda_allocated_bytes": (
+                torch.cuda.max_memory_allocated(device)
+                if device.type == "cuda"
+                else None
+            ),
+            "test_batch_size": args.batch_size,
+            "test_padded_steps": test_loader.dataset.features.shape[1],
+        },
         "selected_quantum_strength": best_quantum_strength,
         "split_sizes": {
             "train": len(train_indices),

@@ -55,7 +55,8 @@ def test_geometry_cannot_be_changed_to_legacy_v4():
         QuanKAN(torch.eye(62), 3, 14, spatial_tokens=8)
 
 
-def test_duplicate_seeds_do_not_count_as_five_runs():
+def test_single_seed_is_accepted_and_duplicate_seeds_are_rejected():
+    assert arguments("--seeds", "123").seeds == [123]
     with pytest.raises(ValueError, match="distinct"):
         arguments("--seeds", "1", "1", "2", "3", "4")
 
@@ -250,6 +251,35 @@ def test_real_engine_selects_source_checkpoint_and_tests_once(tmp_path, monkeypa
     assert train | val == set(range(36))
     assert set(audit["test_indices"]) == target
     assert len(audit["test_predictions"]) == 12
+    # Changing only the target labels, values and sequence length must leave
+    # the fitted statistics and source-selected checkpoint identical.
+    changed = np.pad(features, ((0, 0), (0, 4), (0, 0), (0, 0)))
+    changed[36:] = 7.0
+    changed_labels = labels.copy()
+    changed_labels[36:] = (changed_labels[36:] + 1) % 3
+    alternative = tmp_path / "changed-target"
+    train_fold(
+        changed,
+        changed_labels,
+        subjects,
+        "P4",
+        3,
+        np.eye(62),
+        5,
+        alternative,
+        args,
+        torch.device("cpu"),
+    )
+    checkpoint_changed = torch.load(
+        alternative / "checkpoints/P4/seed_5.pt", map_location="cpu", weights_only=True
+    )
+    for field in ("epoch", "epoch_history", "feature_mean", "feature_std"):
+        assert checkpoint[field] == checkpoint_changed[field]
+    for name, value in checkpoint["model"].items():
+        torch.testing.assert_close(
+            value, checkpoint_changed["model"][name], rtol=0, atol=0
+        )
+
     with pytest.raises(FileExistsError):
         train_fold(
             features,

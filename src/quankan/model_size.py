@@ -18,11 +18,20 @@ def main() -> None:
     for dataset, subjects in SUBJECT_COUNTS.items():
         model = QuanKAN(torch.eye(62), classes[dataset], subjects - 1)
         parameters = sum(parameter.numel() for parameter in model.parameters())
+        auxiliary_heads = (
+            model.frontend.aux_classifier,
+            model.subject_classifier,
+            model.quantum_auxiliary_head,
+        )
+        auxiliary_parameters = sum(
+            p.numel() for head in auxiliary_heads for p in head.parameters()
+        )
         rows.append(
             {
                 "dataset": dataset,
                 "source_subject_classes": subjects - 1,
                 "stored_parameters": parameters,
+                "emotion_inference_parameters": parameters - auxiliary_parameters,
                 "training_objective_parameters": objective_parameters,
                 "total_trainable_parameters": parameters + objective_parameters,
                 "fp32_weights_mib": parameters * 4 / 1024**2,
@@ -34,8 +43,7 @@ def main() -> None:
                 "source_authority": SOURCE_AUTHORITY,
                 "runtime_versions": runtime_versions(),
                 "models": rows,
-                "note": "Table XII in the manuscript describes different stored models; "
-                "MACs/FLOPs have not been reprofiled here.",
+                "note": "Inference excludes three auxiliary heads and retains the classical gate classifier.",
             },
             indent=2,
         )

@@ -13,11 +13,12 @@ import torch
 
 SOURCE_AUTHORITY = "updated LaTeX supplied by the author on 2026-10-06"
 SUBJECT_COUNTS = {"seed": 15, "seediv": 15, "seedv": 16, "seedvii": 20}
+TRIALS_PER_SUBJECT = {"seed": 45, "seediv": 72, "seedv": 45, "seedvii": 80}
 
 
 def validate_settings(args: argparse.Namespace) -> None:
-    if len(args.seeds) != 5 or len(set(args.seeds)) != 5:
-        raise ValueError("the manuscript requires five distinct random seeds")
+    if not args.seeds or len(set(args.seeds)) != len(args.seeds):
+        raise ValueError("provide one or more distinct random seeds")
     if any(seed < 0 or seed >= 2**32 for seed in args.seeds):
         raise ValueError("seeds must be integers between 0 and 2**32-1")
     if (args.spatial_tokens, args.embedding_dim) != (16, 192):

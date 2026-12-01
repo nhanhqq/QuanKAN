@@ -1,32 +1,39 @@
-"""Dataset-level five-seed strict leave-one-subject-out orchestration."""
+"""Dataset-level strict leave-one-subject-out orchestration."""
 
 from __future__ import annotations
 
 import argparse
 import json
+from collections import Counter
+from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
 import torch
 
 from ..datasets import electrode_adjacency, load_dataset
-from .contract import SUBJECT_COUNTS, validate_settings
+from ..evaluation.statistics import bootstrap_mean_ci
+from .contract import SUBJECT_COUNTS, TRIALS_PER_SUBJECT, validate_settings
 from .engine import _subject_number, train_fold
-from .rng import seed_everything
 
 
 def run_loso(args: argparse.Namespace) -> dict:
     validate_settings(args)
     features, labels, subjects, num_classes = load_dataset(
-        args.dataset, args.data_root, tuple(args.sessions)
+        args.dataset,
+        args.data_root,
+        tuple(args.sessions),
+        trust_seedv_archive=args.trust_seedv_archive,
     )
     adjacency = electrode_adjacency(args.locs_path)
     device = torch.device(
         args.device or ("cuda" if torch.cuda.is_available() else "cpu")
     )
     output_dir = Path(args.output_dir) / args.dataset
+    if args.variant != "full":
+        output_dir /= args.variant
     if output_dir.exists() and (
-        any(output_dir.rglob("seed_*.pt"))
+        any((output_dir / "checkpoints").rglob("seed_*.pt"))
         or (output_dir / "fold_results.json").exists()
         or (output_dir / "summary.json").exists()
     ):
@@ -41,9 +48,19 @@ def run_loso(args: argparse.Namespace) -> dict:
             f"{args.dataset} requires {SUBJECT_COUNTS[args.dataset]} subjects; "
             f"loaded {len(target_subjects)}"
         )
+    counts = Counter(subjects)
+    if set(counts.values()) != {TRIALS_PER_SUBJECT[args.dataset]}:
+        raise ValueError(
+            f"unexpected trials per subject for {args.dataset}: {dict(counts)}"
+        )
+    fingerprint = sha256()
+    for array in (features, labels, adjacency):
+        fingerprint.update(repr((array.shape, array.dtype.str)).encode())
+        fingerprint.update(memoryview(np.ascontiguousarray(array)).cast("B"))
+    fingerprint.update(json.dumps(subjects).encode())
+
     for target_subject in target_subjects:
         for seed in args.seeds:
-            seed_everything(seed)
             result = train_fold(
                 features=features,
                 labels=labels,
@@ -82,11 +99,20 @@ def run_loso(args: argparse.Namespace) -> dict:
     summary = {
         "protocol": "leave-one-subject-out; source-subject validation; held-out test once",
         "dataset": args.dataset,
+        "variant": args.variant,
+        "input_sha256": fingerprint.hexdigest(),
+        "trial_counts_by_subject": dict(counts),
         "subjects": subject_results,
         "accuracy_mean": float(np.mean([item["accuracy"] for item in subject_results])),
         "accuracy_sd": float(np.std([item["accuracy"] for item in subject_results])),
         "macro_f1_mean": float(np.mean([item["macro_f1"] for item in subject_results])),
         "macro_f1_sd": float(np.std([item["macro_f1"] for item in subject_results])),
+        "accuracy_ci95": bootstrap_mean_ci(
+            [item["accuracy"] for item in subject_results]
+        ),
+        "macro_f1_ci95": bootstrap_mean_ci(
+            [item["macro_f1"] for item in subject_results]
+        ),
         "seeds": args.seeds,
     }
     with (output_dir / "summary.json").open("w", encoding="utf-8") as file:

@@ -23,12 +23,14 @@ class DenseGraphAttention(nn.Module):
         self.normalization = nn.LayerNorm(out_features)
         self.dropout = nn.Dropout(dropout)
 
-    def forward(self, x: Tensor) -> Tensor:
+    def forward(self, x: Tensor, attention_bias: Tensor | None = None) -> Tensor:
         batch, nodes, _ = x.shape
         head_dim = self.out_features // self.heads
         qkv = self.qkv(x).reshape(batch, nodes, 3, self.heads, head_dim)
         query, key, value = qkv.permute(2, 0, 3, 1, 4)
         score = query @ key.transpose(-2, -1) / math.sqrt(head_dim)
+        if attention_bias is not None:
+            score = score + attention_bias
         attention = self.dropout(F.softmax(score, dim=-1))
         result = attention @ value
         result = result.transpose(1, 2).reshape(batch, nodes, self.out_features)
@@ -106,6 +108,7 @@ class SpatioTemporalGraphEncoder(nn.Module):
         super().__init__()
         self.num_nodes = num_nodes
         self.bands = bands
+        self.spatial_tokens = spatial_tokens
         self.graph_attention_1 = DenseGraphAttention(bands, graph_dim, heads=8)
         self.graph_attention_2 = DenseGraphAttention(graph_dim, graph_dim, heads=8)
         self.spatial_pooling = LearnedSpatialPooling(graph_dim, spatial_tokens)
@@ -116,7 +119,9 @@ class SpatioTemporalGraphEncoder(nn.Module):
         self.temporal_conv_5 = TemporalConvBlock(256, 96, 5)
         self.temporal_attention = nn.Linear(256, 1)
 
-    def forward(self, x: Tensor) -> Tensor:
+    def forward(
+        self, x: Tensor, attention_bias: Tensor | None = None, variant: str = "full"
+    ) -> Tensor:
         batch, steps, nodes, bands = x.shape
         if nodes != self.num_nodes or bands != self.bands:
             raise ValueError(
@@ -124,14 +129,23 @@ class SpatioTemporalGraphEncoder(nn.Module):
                 f"got {(nodes, bands)}"
             )
         electrodes = x.reshape(batch * steps, nodes, bands)
-        electrodes = self.graph_attention_1(electrodes)
-        electrodes = self.graph_attention_2(electrodes)
-        tokens = self.spatial_pooling(electrodes)
+        electrodes = self.graph_attention_1(electrodes, attention_bias)
+        if variant != "no-second-gat":
+            electrodes = self.graph_attention_2(electrodes, attention_bias)
+        if variant == "mean-spatial":
+            tokens = electrodes.mean(dim=1, keepdim=True).expand(
+                -1, self.spatial_tokens, -1
+            )
+        else:
+            tokens = self.spatial_pooling(electrodes)
         spatial = tokens.reshape(batch, steps, -1)
         temporal = self.spatial_projection(self.spatial_normalization(spatial))
-        positions = sinusoidal_encoding(steps, 256, x.device, x.dtype)
-        temporal = temporal + positions.unsqueeze(0)
+        if variant != "no-position":
+            positions = sinusoidal_encoding(steps, 256, x.device, x.dtype)
+            temporal = temporal + positions.unsqueeze(0)
         temporal = self.temporal_conv_3(temporal)
         temporal = self.temporal_conv_5(temporal)
+        if variant == "mean-temporal":
+            return temporal.mean(dim=1)
         weights = F.softmax(self.temporal_attention(temporal).squeeze(-1), dim=1)
         return torch.sum(temporal * weights.unsqueeze(-1), dim=1)

@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
+from ..ablations import VARIANTS
 from ..losses import LossCoefficients
 from .loso import run_loso
 
@@ -21,10 +22,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--dataset", choices=("seed", "seediv", "seedv", "seedvii"), required=True
     )
     parser.add_argument("--data-root", required=True)
+    parser.add_argument("--variant", choices=VARIANTS, default="full")
+    parser.add_argument(
+        "--trust-seedv-archive",
+        action="store_true",
+        help="Allow legacy pickle decoding for a verified official SEED-V archive.",
+    )
     parser.add_argument("--output-dir")
     parser.add_argument("--locs-path")
     parser.add_argument("--sessions", nargs="+", type=int)
-    parser.add_argument("--seeds", nargs="+", type=int, required=True)
+    parser.add_argument(
+        "--seeds",
+        nargs="+",
+        type=int,
+        required=True,
+        help="Provide one seed for the manuscript protocol.",
+    )
     parser.add_argument("--epochs", type=int)
     parser.add_argument("--batch-size", type=int)
     parser.add_argument("--validation-fraction", type=float)

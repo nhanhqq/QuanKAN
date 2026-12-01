@@ -13,7 +13,10 @@ from .kan import KANLinear
 
 class QuantumBranch(nn.Module):
     def __init__(
-        self, embedding_dim: int = 192, device_name: str = "default.qubit"
+        self,
+        embedding_dim: int = 192,
+        device_name: str = "default.qubit",
+        variant: str = "full",
     ) -> None:
         super().__init__()
         self.num_qubits = 4
@@ -35,14 +38,15 @@ class QuantumBranch(nn.Module):
                 for qubit in range(4):
                     qml.RY(inputs[:, layer, qubit, 0], wires=qubit)
                     qml.RZ(inputs[:, layer, qubit, 1], wires=qubit)
-                    qml.Rot(*weights[layer, qubit], wires=qubit)
-                if layer % 2 == 0:
+                    if variant != "no-trainable-rotations":
+                        qml.Rot(*weights[layer, qubit], wires=qubit)
+                if variant != "no-entanglement":
                     for qubit in range(4):
-                        qml.CNOT(wires=[qubit, (qubit + 1) % 4])
-                else:
-                    for qubit in range(4):
-                        qml.CNOT(wires=[(qubit + 1) % 4, qubit])
+                        pair = [qubit, (qubit + 1) % 4]
+                        qml.CNOT(wires=pair if layer % 2 == 0 else pair[::-1])
             measurements = [qml.expval(qml.PauliZ(q)) for q in range(4)]
+            if variant == "z-only":
+                return measurements
             measurements.extend(qml.expval(qml.PauliX(q)) for q in range(4))
             measurements.extend(
                 qml.expval(qml.PauliZ(q) @ qml.PauliZ((q + 1) % 4)) for q in range(4)
@@ -51,6 +55,15 @@ class QuantumBranch(nn.Module):
 
         self.circuit = circuit
         self.measurement_map = KANLinear(12, 32)
+        # Keep downstream shared parameters on the same initialization stream.
+        if variant in {"z-only", "linear-quantum-input", "linear-quantum-output"}:
+            with torch.random.fork_rng(devices=[]):
+                if variant == "z-only":
+                    self.measurement_map = KANLinear(4, 32)
+                elif variant == "linear-quantum-input":
+                    self.angle_map = nn.Linear(32, 32)
+                else:
+                    self.measurement_map = nn.Linear(12, 32)
 
     def forward(self, x: Tensor) -> Tensor:
         angles = math.pi * torch.tanh(self.angle_map(self.compression(x)))

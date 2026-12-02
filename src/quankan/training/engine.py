@@ -124,7 +124,7 @@ def train_fold(
         "variant": variant,
         "disabled_losses": sorted(disabled_losses),
         "source_authority": SOURCE_AUTHORITY,
-        "loss_weight_provenance": "author correction: learnable; initial values and clamp parameterization restored from original release",
+        "loss_weight_provenance": "learnable nonnegative auxiliary coefficients",
         "loss_weight_parameterization": "lambda = max(raw_lambda, 0)",
         "loss_weights_learnable": True,
         "objective_parameters": sum(
@@ -133,7 +133,7 @@ def train_fold(
         "implementation_choices": {
             "source_validation": "stratified 80/20 trial split by default",
             "normalization": "train-fold-only population statistics per band",
-            "augmentation_application": "V4 probability 0.85 by default",
+            "augmentation_application": "probability 0.85 by default",
             "gat": "8 heads, fixed affinity log prior and dropout 0.30",
             "padding": "maximum valid sequence length within each partition",
             "selected_schedule": "validation and test use the selected epoch's quantum warm-up",

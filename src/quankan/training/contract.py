@@ -11,7 +11,7 @@ import pennylane
 import sklearn
 import torch
 
-SOURCE_AUTHORITY = "updated LaTeX supplied by the author on 2026-10-06"
+SOURCE_AUTHORITY = "QuanKAN manuscript"
 SUBJECT_COUNTS = {"seed": 15, "seediv": 15, "seedv": 16, "seedvii": 20}
 TRIALS_PER_SUBJECT = {"seed": 45, "seediv": 72, "seedv": 45, "seedvii": 80}
 

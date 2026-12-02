@@ -1,4 +1,4 @@
-"""V4 spectrum-conditioned feature enhancement, aligned to paper Eqs. (2)-(10)."""
+"""Spectrum-conditioned feature enhancement."""
 
 from __future__ import annotations
 

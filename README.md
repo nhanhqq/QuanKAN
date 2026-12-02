@@ -2,7 +2,7 @@
 
 Paper-aligned implementation of **QuanKAN: Spectrum-Conditioned Feature Enhancement for Cross-Subject EEG Emotion Recognition**.
 
-The model consumes precomputed five-band differential-entropy sequences. Raw EEG preprocessing is outside this repository. The implementation follows the architecture and strict leave-one-subject-out (LOSO) protocol in the author's updated LaTeX (2026-10-06); see [`METHOD_CONTRACT.md`](METHOD_CONTRACT.md) for the equation-to-code map and details the paper leaves unspecified.
+The model consumes precomputed five-band differential-entropy sequences. Raw EEG preprocessing is outside this repository. The implementation follows the manuscript's architecture and leave-one-subject-out (LOSO) protocol. See [`METHOD_CONTRACT.md`](METHOD_CONTRACT.md) for the mapping to code.
 
 ## Repository layout
 
@@ -19,19 +19,15 @@ tests/                      Method-contract and model-shape checks
 channel_62_pos.locs         Electrode coordinates used by the fixed graph
 ```
 
-The model follows the modular separation used in the [FireQuan repository](https://github.com/nhanhqq/firequan): model components, data loading, training, configuration, tests, and command-line entry points are kept independent. The V4 spectrum-conditioned Feature Enhancer is the source for the paper's input-refinement stage; the remaining model components implement the paper's explicit architecture and equations.
-
 ## Method contract
 
 - Input tensors have shape `[batch, time, 62 electrodes, 5 bands]` and retain zero-valued padding.
 - Feature normalization is fit on the training portion of the source subjects only. The held-out subject is not used for normalization, training, validation, checkpoint selection, or hyperparameter selection.
 - Validation uses a stratified 20% trial split from source subjects. The best checkpoint is selected by source-validation accuracy.
 - Each checkpoint is evaluated on its held-out subject once, after training ends. The manuscript protocol uses one fixed seed across all folds.
-- Reported means and standard deviations average seeds within each subject first, then summarize across held-out subjects.
-- The shared embedding follows Eq. (19), with 192 dimensions. The temporally pooled encoder representation has 256 dimensions before this projection.
-- Six auxiliary-loss coefficients are learned jointly with the model, as clarified by the author. Their effective values are `max(raw_lambda, 0)`. Config values are initialization only; learned coefficients and their state are saved with the selected checkpoint. The main emotion loss retains coefficient one.
-
-See [`METHOD_CONTRACT.md`](METHOD_CONTRACT.md) for remaining paper/implementation ambiguities. Results produced by the older target-selected V4 runner are not strict-LOSO results and must not be reported as results from this runner.
+- The single-seed run reports mean and population SD across held-out subjects. Optional multi-seed runs average scores within each subject first.
+- The shared embedding has 192 dimensions. The temporally pooled encoder representation has 256 dimensions before this projection.
+- Six auxiliary-loss coefficients are learned jointly with the model. Their effective values are `max(raw_lambda, 0)`. Config values are initialization only; learned coefficients and their state are saved with the selected checkpoint. The main emotion loss retains coefficient one.
 
 ## Data layout
 
@@ -48,7 +44,7 @@ One sample is a complete EEG trial from one subject and session. The SEED, SEED-
 
 ## Install
 
-The verified environment uses Python 3.10.20, Torch 2.11.0 (CPU build) and PennyLane 0.42.3. The bundled PDF predates the updated LaTeX supplied by the author; see the method contract for the source authority and unresolved manuscript settings.
+The verified environment uses Python 3.10.20, Torch 2.11.0 (CPU build) and PennyLane 0.42.3. The bundled `QuanKAN (27).pdf` is an earlier manuscript draft.
 
 ```bash
 python -m venv .venv
@@ -70,7 +66,7 @@ The complete tested CPU environment is pinned in
 
 ## Run strict LOSO
 
-Run from the repository root. Supply the experiment seed and the feature directory for one dataset:
+Run from the repository root with the feature directory and a fixed seed. The command uses seed 1 as an example.
 
 ```bash
 python -m quankan.train_loso \
@@ -79,7 +75,7 @@ python -m quankan.train_loso \
   --seeds 1
 ```
 
-The public defaults are in [`configs/base/default.json`](configs/base/default.json), with an identical copy and electrode coordinates bundled in the installed package; command-line values override that file. Use `--help` to see the available overrides. Results are written under `outputs/<dataset>/` as `fold_results.json`, `summary.json`, and one checkpoint per held-out subject and seed. Output directories are never shared with the source V4 project.
+The public defaults are in [`configs/base/default.json`](configs/base/default.json), with an identical copy and electrode coordinates bundled in the installed package; command-line values override that file. Use `--help` to see the available overrides. Results are written under `outputs/<dataset>/` as `fold_results.json`, `summary.json`, and one checkpoint per held-out subject and seed.
 
 ## Matched ablations and uncertainty
 
@@ -100,15 +96,11 @@ quankan-smoke
 quankan-size
 ```
 
-The smoke command runs two epochs on synthetic trials using the real fold engine, exercises quantum warm-up, selects on source validation and tests the held-out synthetic subject once. It writes to a new temporary directory and labels its artifacts as development checks. `quankan-size` reports actual parameters and FP32 weights; it does not reproduce the older manuscript MAC/FLOP table.
+The smoke command runs two epochs on synthetic trials using the real fold engine, exercises quantum warm-up, selects on source validation and tests the held-out synthetic subject once. It writes to a new temporary directory and labels its artifacts as development checks. `quankan-size` reports stored parameters, FP32 weights, the emotion inference subset, and six training-only loss coefficients.
 
 Geometry overrides to latent256 or a different token count are rejected. Supply all SEED/SEED-IV sessions. Multiple distinct seeds can be supplied for additional replication runs. A fresh output directory is required for each experiment. Epoch/batch/LR overrides are saved and labeled when they differ from manuscript settings.
 
-The published accuracy/F1 tables have not been reproduced by these checks. Loss-weight initialization/parameterization, source-validation details and other choices absent from the updated LaTeX are documented in the method contract. The revised manuscript reports network and inference counts for the reference implementation.
-
-The earlier release checks and historical real-data execution evidence are recorded in
-[`docs/VERIFICATION.md`](docs/VERIFICATION.md) and
-[`docs/verification.json`](docs/verification.json).
+See [code verification](docs/VERIFICATION.md) for the scope of these checks.
 
 ## CPU inference benchmark
 

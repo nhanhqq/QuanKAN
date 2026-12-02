@@ -34,7 +34,9 @@ def electrode_adjacency(locs_path: str) -> np.ndarray:
             else:
                 distance = np.linalg.norm(coordinates[row] - coordinates[column])
                 adjacency[row, column] = min(1.0, 5.0 / (distance**2 + 1e-8))
-    symmetric_pairs = [
+    # One-indexed channel rows from channel_62_pos.locs; not every fixed link
+    # is mirror-symmetric.
+    predefined_pairs = [
         (1, 2),
         (4, 5),
         (6, 14),
@@ -60,7 +62,7 @@ def electrode_adjacency(locs_path: str) -> np.ndarray:
         (59, 61),
         (58, 62),
     ]
-    for left, right in symmetric_pairs:
+    for left, right in predefined_pairs:
         adjacency[left - 1, right - 1] = 1.0
         adjacency[right - 1, left - 1] = 1.0
     return adjacency

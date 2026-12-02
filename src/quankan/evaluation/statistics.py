@@ -12,13 +12,17 @@ from scipy.stats import PermutationMethod, t, wilcoxon
 
 
 def student_t_mean_ci(scores: list[float] | np.ndarray) -> list[float]:
-    """Nominal two-sided 95% t interval for the mean across held-out subjects."""
+    """Nominal two-sided 95% t interval using subject-level sample variance."""
     scores = np.asarray(scores, dtype=float)
     if scores.ndim != 1 or scores.size < 2 or not np.isfinite(scores).all():
         raise ValueError("at least two finite subject-level scores are required")
     mean = float(scores.mean())
+    # Convert the population SD reported descriptively to the sample SD used
+    # by Student's t interval: s = sigma_pop * sqrt(n / (n - 1)).
     population_sd = float(scores.std(ddof=0))
-    margin = float(t.ppf(0.975, scores.size - 1) * population_sd / np.sqrt(scores.size))
+    margin = float(
+        t.ppf(0.975, scores.size - 1) * population_sd / np.sqrt(scores.size - 1)
+    )
     return [mean - margin, mean + margin]
 
 

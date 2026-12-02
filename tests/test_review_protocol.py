@@ -29,7 +29,7 @@ def test_training_padding_and_scaler_ignore_held_out_trial_length_and_values():
 def test_student_t_interval_uses_held_out_participant_scores():
     scores = np.asarray([0.70, 0.80, 0.90])
     interval = student_t_mean_ci(scores)
-    expected_margin = 4.3026527299 * scores.std(ddof=0) / np.sqrt(3)
+    expected_margin = 4.3026527299 * scores.std(ddof=0) / np.sqrt(2)
     assert interval == pytest.approx(
         [scores.mean() - expected_margin, scores.mean() + expected_margin]
     )

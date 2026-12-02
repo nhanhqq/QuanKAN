@@ -15,6 +15,7 @@ def main() -> None:
     classes = {"seed": 3, "seediv": 4, "seedv": 5, "seedvii": 7}
     rows = []
     objective_parameters = sum(p.numel() for p in LearnableLossWeights().parameters())
+    control_variants = ("mlp-final-head", "classical-residual", "quantum-only-head")
     for dataset, subjects in SUBJECT_COUNTS.items():
         model = QuanKAN(torch.eye(62), classes[dataset], subjects - 1)
         parameters = sum(parameter.numel() for parameter in model.parameters())
@@ -35,6 +36,20 @@ def main() -> None:
                 "training_objective_parameters": objective_parameters,
                 "total_trainable_parameters": parameters + objective_parameters,
                 "fp32_weights_mib": parameters * 4 / 1024**2,
+                "head_control_variants": {
+                    variant: {
+                        "stored_parameters": sum(
+                            parameter.numel()
+                            for parameter in QuanKAN(
+                                torch.eye(62),
+                                classes[dataset],
+                                subjects - 1,
+                                variant=variant,
+                            ).parameters()
+                        ),
+                    }
+                    for variant in control_variants
+                },
             }
         )
     print(

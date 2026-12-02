@@ -147,9 +147,12 @@ def compute_losses(
         residual_target = (
             F.one_hot(labels, num_classes).to(probabilities.dtype) - probabilities
         )
-        terms["quantum"] = F.mse_loss(
-            outputs["quantum_auxiliary_logits"], residual_target
+        residual_logits = outputs.get(
+            "residual_auxiliary_logits", outputs.get("quantum_auxiliary_logits")
         )
+        if residual_logits is None:
+            raise KeyError("residual auxiliary logits are required for this objective")
+        terms["quantum"] = F.mse_loss(residual_logits, residual_target)
     coefficients = weights()
     total = terms["emotion"] + sum(
         coefficients[name] * term for name, term in terms.items() if name != "emotion"

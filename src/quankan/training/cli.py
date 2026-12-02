@@ -35,8 +35,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--seeds",
         nargs="+",
         type=int,
-        required=True,
-        help="Provide one seed for the manuscript protocol.",
+        default=[42],
+        help="Random seed(s); the manuscript protocol uses the default seed 42.",
     )
     parser.add_argument("--epochs", type=int)
     parser.add_argument("--batch-size", type=int)

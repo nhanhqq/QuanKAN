@@ -12,7 +12,7 @@ import numpy as np
 import torch
 
 from ..datasets import electrode_adjacency, load_dataset
-from ..evaluation.statistics import bootstrap_mean_ci
+from ..evaluation.statistics import student_t_mean_ci
 from .contract import SUBJECT_COUNTS, TRIALS_PER_SUBJECT, validate_settings
 from .engine import _subject_number, train_fold
 
@@ -107,12 +107,16 @@ def run_loso(args: argparse.Namespace) -> dict:
         "accuracy_sd": float(np.std([item["accuracy"] for item in subject_results])),
         "macro_f1_mean": float(np.mean([item["macro_f1"] for item in subject_results])),
         "macro_f1_sd": float(np.std([item["macro_f1"] for item in subject_results])),
-        "accuracy_ci95": bootstrap_mean_ci(
+        "accuracy_ci95": student_t_mean_ci(
             [item["accuracy"] for item in subject_results]
         ),
-        "macro_f1_ci95": bootstrap_mean_ci(
+        "macro_f1_ci95": student_t_mean_ci(
             [item["macro_f1"] for item in subject_results]
         ),
+        "confusion_matrix": np.sum(
+            [np.asarray(result["confusion_matrix"]) for result in fold_results],
+            axis=0,
+        ).tolist(),
         "seeds": args.seeds,
     }
     with (output_dir / "summary.json").open("w", encoding="utf-8") as file:

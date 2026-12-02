@@ -122,6 +122,8 @@ def train_fold(
     loss_weights = LearnableLossWeights(initialization).to(device)
     training_settings = {
         "variant": variant,
+        "seed": seed,
+        "seeds": [seed],
         "disabled_losses": sorted(disabled_losses),
         "loss_weight_parameterization": "lambda = max(raw_lambda, 0)",
         "loss_weights_learnable": True,
@@ -194,6 +196,7 @@ def train_fold(
             "prototype": 0.05,
             "quantum": 0.15,
         },
+        "seeds": [42],
     }
     deviations = {
         name: {"manuscript": value, "actual": training_settings[name]}
@@ -213,12 +216,23 @@ def train_fold(
     )
     head_parameters = (
         list(model.classical_classifier.parameters())
-        + list(model.hybrid_classifier.parameters())
+        + list(
+            (
+                model.quantum_only_classifier
+                if variant == "quantum-only-head"
+                else model.hybrid_classifier
+            ).parameters()
+        )
         + list(model.subject_classifier.parameters())
         + list(loss_weights.parameters())
     )
+    residual_branch = (
+        model.classical_residual_branch
+        if variant == "classical-residual"
+        else model.quantum_branch
+    )
     quantum_parameters = (
-        list(model.quantum_branch.parameters())
+        list(residual_branch.parameters())
         + list(model.quantum_projection.parameters())
         + [model.quantum_scale]
         + list(model.quantum_auxiliary_head.parameters())

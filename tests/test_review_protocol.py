@@ -6,10 +6,11 @@ import torch
 
 from quankan.ablations import DISABLED_LOSSES
 from quankan.datasets.preprocessing import fit_standardizer, trim_padding
-from quankan.evaluation.statistics import compare_runs
+from quankan.evaluation.statistics import compare_runs, student_t_mean_ci
 from quankan.losses import LearnableLossWeights, compute_losses
 from quankan.models.graph_encoder import DenseGraphAttention
-from quankan.models.network import QuanKAN
+from quankan.models.network import ClassicalResidualBranch, QuanKAN
+from quankan.models.quantum import QuantumBranch
 
 
 def test_training_padding_and_scaler_ignore_held_out_trial_length_and_values():
@@ -23,6 +24,36 @@ def test_training_padding_and_scaler_ignore_held_out_trial_length_and_values():
     second = trim_padding(long[selected])
     np.testing.assert_array_equal(first, second)
     assert fit_standardizer(first) == fit_standardizer(second)
+
+
+def test_student_t_interval_uses_held_out_participant_scores():
+    scores = np.asarray([0.70, 0.80, 0.90])
+    interval = student_t_mean_ci(scores)
+    expected_margin = 4.3026527299 * scores.std(ddof=0) / np.sqrt(3)
+    assert interval == pytest.approx(
+        [scores.mean() - expected_margin, scores.mean() + expected_margin]
+    )
+
+
+def test_reported_parameter_counts_match_the_implementation():
+    quantum_branch = QuantumBranch()
+    residual_branch = ClassicalResidualBranch()
+    assert sum(p.numel() for p in quantum_branch.parameters()) == 28_944
+    assert sum(p.numel() for p in residual_branch.parameters()) == 28_991
+
+    model = QuanKAN(torch.eye(62), num_classes=3, num_subjects=14)
+    stored = sum(p.numel() for p in model.parameters())
+    auxiliary = sum(
+        p.numel()
+        for module in (
+            model.frontend.aux_classifier,
+            model.subject_classifier,
+            model.quantum_auxiliary_head,
+        )
+        for p in module.parameters()
+    )
+    assert stored == 468_677
+    assert stored - auxiliary == 465_681
 
 
 def test_graph_attention_never_uses_zero_affinity_electrodes():
@@ -63,6 +94,33 @@ def test_ablation_bypasses_module_and_excludes_its_loss(variant, loss, path):
     total.backward()
     assert loss not in terms
     assert weights.values[loss].grad is None
+
+
+@pytest.mark.parametrize(
+    "variant,feature_key",
+    [
+        ("mlp-final-head", "quantum_feature"),
+        ("classical-residual", "residual_feature"),
+        ("quantum-only-head", "quantum_feature"),
+    ],
+)
+def test_alternative_head_controls_match_the_manuscript(variant, feature_key):
+    torch.set_num_threads(2)
+    model = QuanKAN(torch.eye(62), 3, 2, variant=variant).eval()
+    outputs = model(torch.randn(2, 16, 62, 5))
+    assert outputs["emotion_logits"].shape == (2, 3)
+    assert outputs[feature_key].shape == (2, 32)
+    assert "residual_auxiliary_logits" in outputs
+    if variant == "classical-residual":
+        assert not hasattr(model, "quantum_branch")
+        assert (
+            sum(p.numel() for p in model.classical_residual_branch.parameters())
+            == 28991
+        )
+    if variant == "mlp-final-head":
+        mlp_parameters = sum(p.numel() for p in model.hybrid_classifier.parameters())
+        kan_parameters = 192 * 3 * 10
+        assert abs(mlp_parameters - kan_parameters) / kan_parameters < 0.02
 
 
 def test_paired_comparison_rejects_mismatched_trial_split(tmp_path):

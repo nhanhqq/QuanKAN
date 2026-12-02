@@ -1,4 +1,5 @@
 __pycache__/
+.DS_Store
 *.py[cod]
 .pytest_cache/
 .venv/
@@ -10,3 +11,9 @@ htmlcov/
 outputs/
 *.pt
 *.pth
+# Local EEG datasets and generated feature archives.
+*.mat
+*.npz
+*.npy
+*.pkl
+*.pickle

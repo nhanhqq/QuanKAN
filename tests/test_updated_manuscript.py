@@ -30,11 +30,7 @@ def arguments(*extra):
             "--data-root",
             "unused",
             "--seeds",
-            "1",
-            "2",
-            "3",
-            "4",
-            "5",
+            "42",
             *extra,
         ]
     )
@@ -56,6 +52,7 @@ def test_geometry_cannot_be_changed_to_legacy_v4():
 
 
 def test_single_seed_is_accepted_and_duplicate_seeds_are_rejected():
+    assert arguments().seeds == [42]
     assert arguments("--seeds", "123").seeds == [123]
     with pytest.raises(ValueError, match="distinct"):
         arguments("--seeds", "1", "1", "2", "3", "4")

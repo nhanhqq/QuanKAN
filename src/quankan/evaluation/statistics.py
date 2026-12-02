@@ -8,7 +8,18 @@ from itertools import product
 from pathlib import Path
 
 import numpy as np
-from scipy.stats import PermutationMethod, wilcoxon
+from scipy.stats import PermutationMethod, t, wilcoxon
+
+
+def student_t_mean_ci(scores: list[float] | np.ndarray) -> list[float]:
+    """Nominal two-sided 95% t interval for the mean across held-out subjects."""
+    scores = np.asarray(scores, dtype=float)
+    if scores.ndim != 1 or scores.size < 2 or not np.isfinite(scores).all():
+        raise ValueError("at least two finite subject-level scores are required")
+    mean = float(scores.mean())
+    population_sd = float(scores.std(ddof=0))
+    margin = float(t.ppf(0.975, scores.size - 1) * population_sd / np.sqrt(scores.size))
+    return [mean - margin, mean + margin]
 
 
 def bootstrap_mean_ci(scores: list[float] | np.ndarray) -> list[float]:

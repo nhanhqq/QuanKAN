@@ -16,6 +16,31 @@ from .kan import KANLinear
 from .quantum import QuantumBranch
 
 
+class ClassicalResidualBranch(nn.Module):
+    """Parameter-matched classical replacement for the four-qubit branch."""
+
+    def __init__(self, embedding_dim: int = 192, hidden_dim: int = 127) -> None:
+        super().__init__()
+        self.network = nn.Sequential(
+            nn.LayerNorm(embedding_dim),
+            nn.Linear(embedding_dim, hidden_dim),
+            nn.GELU(),
+            nn.Linear(hidden_dim, 32),
+            nn.GELU(),
+        )
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.network(x)
+
+
+def _matched_mlp_width(embedding_dim: int, num_classes: int) -> int:
+    kan_parameters = embedding_dim * num_classes * 10
+    return max(
+        1,
+        round((kan_parameters - num_classes) / (embedding_dim + 1 + num_classes)),
+    )
+
+
 class QuanKAN(nn.Module):
     def __init__(
         self,
@@ -52,7 +77,10 @@ class QuanKAN(nn.Module):
         self.embedding_projection = nn.Linear(256, embedding_dim)
         self.classical_dropout = nn.Dropout(0.20)
         self.classical_classifier = KANLinear(embedding_dim, num_classes)
-        self.quantum_branch = QuantumBranch(embedding_dim, quantum_device, variant)
+        if variant == "classical-residual":
+            self.classical_residual_branch = ClassicalResidualBranch(embedding_dim)
+        else:
+            self.quantum_branch = QuantumBranch(embedding_dim, quantum_device, variant)
         self.quantum_projection = nn.Linear(32, embedding_dim)
         nn.init.normal_(self.quantum_projection.weight, mean=0.0, std=0.01)
         nn.init.zeros_(self.quantum_projection.bias)
@@ -60,7 +88,17 @@ class QuanKAN(nn.Module):
         self.quantum_auxiliary_head = nn.Linear(32, num_classes)
         nn.init.zeros_(self.quantum_auxiliary_head.weight)
         nn.init.zeros_(self.quantum_auxiliary_head.bias)
-        self.hybrid_classifier = KANLinear(embedding_dim, num_classes)
+        if variant == "quantum-only-head":
+            self.quantum_only_classifier = KANLinear(32, num_classes)
+        elif variant == "mlp-final-head":
+            hidden_dim = _matched_mlp_width(embedding_dim, num_classes)
+            self.hybrid_classifier = nn.Sequential(
+                nn.Linear(embedding_dim, hidden_dim),
+                nn.GELU(),
+                nn.Linear(hidden_dim, num_classes),
+            )
+        else:
+            self.hybrid_classifier = KANLinear(embedding_dim, num_classes)
         self.subject_classifier = nn.Linear(embedding_dim, num_subjects)
 
     def forward(
@@ -89,7 +127,12 @@ class QuanKAN(nn.Module):
 
         hybrid_feature = classical_feature
         if variant != "no-quantum-branch":
-            quantum_feature = self.quantum_branch(embedding.detach())
+            is_classical_residual = variant == "classical-residual"
+            quantum_feature = (
+                self.classical_residual_branch(embedding.detach())
+                if is_classical_residual
+                else self.quantum_branch(embedding.detach())
+            )
             probabilities = F.softmax(classical_logits.detach(), dim=-1)
             entropy = -(probabilities * torch.log(probabilities + 1e-8)).sum(
                 dim=-1, keepdim=True
@@ -105,15 +148,21 @@ class QuanKAN(nn.Module):
             hybrid_feature = classical_feature + gate * alpha * self.quantum_projection(
                 quantum_feature
             )
-            outputs.update(
-                quantum_feature=quantum_feature, gate=gate, normalized_entropy=entropy
-            )
+            outputs.update(gate=gate, normalized_entropy=entropy)
+            outputs[
+                "residual_feature" if is_classical_residual else "quantum_feature"
+            ] = quantum_feature
             if return_auxiliary and variant != "no-quantum-loss":
-                outputs["quantum_auxiliary_logits"] = self.quantum_auxiliary_head(
-                    quantum_feature
-                )
+                auxiliary_logits = self.quantum_auxiliary_head(quantum_feature)
+                outputs["residual_auxiliary_logits"] = auxiliary_logits
+                if not is_classical_residual:
+                    outputs["quantum_auxiliary_logits"] = auxiliary_logits
 
-        outputs["emotion_logits"] = self.hybrid_classifier(hybrid_feature)
+        outputs["emotion_logits"] = (
+            self.quantum_only_classifier(quantum_feature)
+            if variant == "quantum-only-head"
+            else self.hybrid_classifier(hybrid_feature)
+        )
         if frontend_logits is not None:
             outputs["frontend_logits"] = frontend_logits
         if return_auxiliary and variant != "no-subject-loss":

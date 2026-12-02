@@ -23,10 +23,12 @@ with torch.inference_mode():
 ## Train with LOSO
 
 ```sh
-quankan-train --dataset seediv --data-root /path/to/seediv --seeds 1
+quankan-train --dataset seediv --data-root /path/to/seediv
 ```
 
-Choose `seed`, `seediv`, `seedv`, or `seedvii`. The data root should contain the following:
+The default is the manuscript's single random seed, 42. `--seeds` accepts explicit
+seeds for additional runs. Choose `seed`, `seediv`, `seedv`, or `seedvii`. The data
+root should contain the following:
 
 | Dataset | Required subdirectories |
 | --- | --- |

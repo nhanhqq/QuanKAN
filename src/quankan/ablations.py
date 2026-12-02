@@ -32,4 +32,7 @@ VARIANTS = (
     "no-supcon-loss",
     "no-prototype-loss",
     "no-quantum-loss",
+    "mlp-final-head",
+    "classical-residual",
+    "quantum-only-head",
 )

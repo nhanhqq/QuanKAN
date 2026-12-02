@@ -5,17 +5,6 @@ from __future__ import annotations
 import numpy as np
 
 
-def standardize_from_source(
-    features: np.ndarray, source_indices: np.ndarray
-) -> tuple[np.ndarray, list[float], list[float]]:
-    means, standard_deviations = fit_standardizer(features[source_indices])
-    return (
-        apply_standardizer(features, means, standard_deviations),
-        means,
-        standard_deviations,
-    )
-
-
 def trim_padding(features: np.ndarray) -> np.ndarray:
     """Set the time dimension using only trials in this partition."""
     valid = np.any(features != 0, axis=(2, 3))

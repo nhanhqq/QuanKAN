@@ -1,40 +1,45 @@
 # QuanKAN
 
+QuanKAN processes precomputed EEG differential-entropy trials with a spectrum-conditioned Feature Enhancer, a spatiotemporal graph encoder, classical and quantum KAN heads, and entropy-gated residual fusion.
+
 ## Install
 
 ```sh
 python -m pip install -e .
 ```
 
-## Forward pass
-
-```python
-import torch
-from quankan import QuanKAN
-
-# Replace the identity with the electrode affinity matrix for your dataset.
-model = QuanKAN(torch.eye(62), num_classes=3, num_subjects=14).eval()
-eeg = torch.randn(2, 64, 62, 5)  # batch, time, electrodes, bands
-
-with torch.inference_mode():
-    logits = model(eeg, return_auxiliary=False)["emotion_logits"]
-```
-
-## Train with LOSO
+## Train
 
 ```sh
 quankan-train --dataset seediv --data-root /path/to/seediv
 ```
 
-The default is the manuscript's single random seed, 42. `--seeds` accepts explicit
-seeds for additional runs. Choose `seed`, `seediv`, `seedv`, or `seedvii`. The data
-root should contain the following:
+Choose `seed`, `seediv`, `seedv`, or `seedvii`. The runner uses the paper settings in `src/quankan/resources/paper.json`: seed 42, 300 epochs, batch size 32, and source-only validation within each held-out-participant LOSO fold. It saves the selected checkpoint for each fold and the fold results and participant-level mean ± population SD in `outputs/<dataset>/`.
 
-| Dataset | Required subdirectories |
+Expected data subdirectories:
+
+| Dataset | Subdirectories |
 | --- | --- |
 | SEED | `ExtractedFeatures_1s/` |
 | SEED IV | `1/`, `2/`, `3/` |
 | SEED V | `EEG_DE_features/` |
 | SEED VII | `EEG_features/` |
 
-For SEED V, use `--trust-seedv-archive` with the verified official archive. For ablations and configuration overrides, see `quankan-train --help`. Checkpoints and fold summaries are saved under `outputs/` by default.
+SEED V archives contain pickled data. Use `--trust-seedv-archive` only with the verified official archive.
+
+## Model
+
+```python
+from importlib.resources import files
+
+import torch
+from quankan import QuanKAN
+from quankan.datasets import electrode_adjacency
+
+locs = files("quankan").joinpath("resources", "channel_62_pos.locs")
+adjacency = electrode_adjacency(str(locs))
+model = QuanKAN(adjacency, num_classes=4, num_subjects=14)
+logits = model(eeg_trials)["emotion_logits"]
+```
+
+Input trials have shape `[batch, time, 62 electrodes, 5 bands]`. `adjacency` is the electrode-affinity matrix built from the bundled `channel_62_pos.locs` file.

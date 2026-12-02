@@ -12,7 +12,7 @@ from torch.nn import functional as F
 
 @dataclass(frozen=True)
 class LossCoefficients:
-    """Initial values for trainable weights; defaults match the original release."""
+    """Initial values for the six trainable auxiliary-loss weights."""
 
     classical: float = 0.20
     frontend: float = 0.25
@@ -40,7 +40,7 @@ class LossCoefficients:
 
 
 class LearnableLossWeights(nn.Module):
-    """Restore the original release's lambda=max(raw_lambda,0) parameterization."""
+    """Learn nonnegative weights for the auxiliary losses."""
 
     def __init__(self, initialization: LossCoefficients | None = None) -> None:
         super().__init__()
@@ -125,34 +125,24 @@ def compute_losses(
     subject_ids: Tensor,
     num_classes: int,
     weights: LearnableLossWeights,
-    disabled: frozenset[str] | set[str] = frozenset(),
 ) -> tuple[Tensor, dict[str, Tensor]]:
-    """Compute Eq.40; six auxiliary coefficients receive autograd gradients."""
+    """Compute the full emotion and auxiliary training objective."""
     terms = {"emotion": F.cross_entropy(outputs["emotion_logits"], labels)}
     for name, key, targets in (
         ("classical", "classical_logits", labels),
         ("frontend", "frontend_logits", labels),
         ("subject", "subject_logits", subject_ids),
     ):
-        if name not in disabled:
-            terms[name] = F.cross_entropy(outputs[key], targets)
-    if "supcon" not in disabled:
-        terms["supcon"] = supervised_contrastive_loss(outputs["embedding"], labels)
-    if "prototype" not in disabled:
-        terms["prototype"] = cross_subject_prototype_loss(
-            outputs["embedding"], labels, subject_ids, num_classes
-        )
-    if "quantum" not in disabled:
-        probabilities = F.softmax(outputs["classical_logits"].detach(), dim=-1)
-        residual_target = (
-            F.one_hot(labels, num_classes).to(probabilities.dtype) - probabilities
-        )
-        residual_logits = outputs.get(
-            "residual_auxiliary_logits", outputs.get("quantum_auxiliary_logits")
-        )
-        if residual_logits is None:
-            raise KeyError("residual auxiliary logits are required for this objective")
-        terms["quantum"] = F.mse_loss(residual_logits, residual_target)
+        terms[name] = F.cross_entropy(outputs[key], targets)
+    terms["supcon"] = supervised_contrastive_loss(outputs["embedding"], labels)
+    terms["prototype"] = cross_subject_prototype_loss(
+        outputs["embedding"], labels, subject_ids, num_classes
+    )
+    probabilities = F.softmax(outputs["classical_logits"].detach(), dim=-1)
+    residual_target = (
+        F.one_hot(labels, num_classes).to(probabilities.dtype) - probabilities
+    )
+    terms["quantum"] = F.mse_loss(outputs["quantum_auxiliary_logits"], residual_target)
     coefficients = weights()
     total = terms["emotion"] + sum(
         coefficients[name] * term for name, term in terms.items() if name != "emotion"

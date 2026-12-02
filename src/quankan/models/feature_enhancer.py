@@ -153,42 +153,34 @@ class FeatureEnhancer(nn.Module):
         self.graph_scale = nn.Parameter(torch.zeros(bands))
 
     def forward(
-        self, x: Tensor, variant: str = "full", return_auxiliary: bool = True
+        self, x: Tensor, return_auxiliary: bool = True
     ) -> tuple[Tensor, Tensor | None]:
         if x.ndim != 4 or x.shape[2:] != (self.num_nodes, self.bands):
             raise ValueError(
                 f"expected [B,T,{self.num_nodes},{self.bands}], got {tuple(x.shape)}"
             )
         valid = (x.abs().sum(dim=(2, 3), keepdim=True) > 0).to(x.dtype)
-        conditioned, frontend_logits = x, None
-        if variant != "no-spectral-enhancement":
-            context = self.spectral_context(x)
-            if return_auxiliary:
-                frontend_logits = self.aux_classifier(context)
-            gains = 0.25 * torch.tanh(self.conditioner(context))
-            node_gain = gains[:, : self.num_nodes, None]
-            band_gain = gains[:, self.num_nodes :][:, None, None, :]
-            conditioned = x * (1.0 + node_gain[:, None, :, :])
-            conditioned = conditioned * (1.0 + band_gain)
-            shift = 0.20 * torch.tanh(self.context_to_input(context))
-            shift = shift.reshape(-1, 1, self.num_nodes, self.bands)
-            conditioned = conditioned + shift * valid
+        context = self.spectral_context(x)
+        frontend_logits = self.aux_classifier(context) if return_auxiliary else None
+        gains = 0.25 * torch.tanh(self.conditioner(context))
+        node_gain = gains[:, : self.num_nodes, None]
+        band_gain = gains[:, self.num_nodes :][:, None, None, :]
+        conditioned = x * (1.0 + node_gain[:, None, :, :])
+        conditioned = conditioned * (1.0 + band_gain)
+        shift = 0.20 * torch.tanh(self.context_to_input(context))
+        shift = shift.reshape(-1, 1, self.num_nodes, self.bands)
+        conditioned = conditioned + shift * valid
 
-        enhanced = conditioned
-        if variant != "no-temporal-filter":
-            batch_size, steps, nodes, bands = conditioned.shape
-            temporal = conditioned.permute(0, 2, 3, 1).reshape(
-                batch_size * nodes, bands, steps
-            )
-            temporal = self.temporal_filter(temporal)
-            temporal = temporal.reshape(batch_size, nodes, bands, steps).permute(
-                0, 3, 1, 2
-            )
-            temporal_weight = torch.sigmoid(self.temporal_scale)[None, None, None, :]
-            enhanced = enhanced + temporal_weight * temporal
-        if variant != "no-graph-smoothing":
-            smoothed = torch.einsum("nm,btmf->btnf", self.adjacency, conditioned)
-            graph_delta = smoothed - conditioned
-            graph_weight = (0.20 * torch.tanh(self.graph_scale))[None, None, None, :]
-            enhanced = enhanced + graph_weight * graph_delta
+        batch_size, steps, nodes, bands = conditioned.shape
+        temporal = conditioned.permute(0, 2, 3, 1).reshape(
+            batch_size * nodes, bands, steps
+        )
+        temporal = self.temporal_filter(temporal)
+        temporal = temporal.reshape(batch_size, nodes, bands, steps).permute(0, 3, 1, 2)
+        temporal_weight = torch.sigmoid(self.temporal_scale)[None, None, None, :]
+        enhanced = conditioned + temporal_weight * temporal
+        smoothed = torch.einsum("nm,btmf->btnf", self.adjacency, conditioned)
+        graph_delta = smoothed - conditioned
+        graph_weight = (0.20 * torch.tanh(self.graph_scale))[None, None, None, :]
+        enhanced = enhanced + graph_weight * graph_delta
         return enhanced * valid, frontend_logits

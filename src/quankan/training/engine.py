@@ -21,7 +21,7 @@ from ..evaluation.metrics import evaluate
 from ..losses import LearnableLossWeights, compute_losses
 from ..models.network import QuanKAN
 from ..models.schedules import adversarial_strength, quantum_warmup
-from .contract import SOURCE_AUTHORITY, SUBJECT_COUNTS, runtime_versions
+from .contract import SUBJECT_COUNTS, runtime_versions
 from .rng import seed_everything
 
 
@@ -123,8 +123,6 @@ def train_fold(
     training_settings = {
         "variant": variant,
         "disabled_losses": sorted(disabled_losses),
-        "source_authority": SOURCE_AUTHORITY,
-        "loss_weight_provenance": "learnable nonnegative auxiliary coefficients",
         "loss_weight_parameterization": "lambda = max(raw_lambda, 0)",
         "loss_weights_learnable": True,
         "objective_parameters": sum(

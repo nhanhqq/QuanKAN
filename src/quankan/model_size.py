@@ -8,7 +8,7 @@ import torch
 
 from .losses import LearnableLossWeights
 from .models.network import QuanKAN
-from .training.contract import SOURCE_AUTHORITY, SUBJECT_COUNTS, runtime_versions
+from .training.contract import SUBJECT_COUNTS, runtime_versions
 
 
 def main() -> None:
@@ -40,7 +40,6 @@ def main() -> None:
     print(
         json.dumps(
             {
-                "source_authority": SOURCE_AUTHORITY,
                 "runtime_versions": runtime_versions(),
                 "models": rows,
                 "note": "Inference excludes three auxiliary heads and retains the classical gate classifier.",

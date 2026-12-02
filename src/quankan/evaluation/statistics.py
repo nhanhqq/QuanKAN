@@ -51,7 +51,13 @@ def compare_runs(reference: Path, directories: list[Path]) -> list[dict]:
                 f"dataset inputs or fold/seed combinations differ: {directory}"
             )
         for (subject, seed), row in folds.items():
-            excluded = {"variant", "disabled_losses", "stored_parameters"}
+            excluded = {
+                "variant",
+                "disabled_losses",
+                "stored_parameters",
+                "source_authority",
+                "loss_weight_provenance",
+            }
             first = full_folds[(subject, seed)]["training_settings"]
             second = row["training_settings"]
             if {k: v for k, v in first.items() if k not in excluded} != {

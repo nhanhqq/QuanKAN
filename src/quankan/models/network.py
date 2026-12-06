@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
 
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
+
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
 
 from .adversarial import grad_reverse
 from .feature_enhancer import FeatureEnhancer
@@ -18,7 +22,7 @@ from .quantum import QuantumBranch
 class QuanKAN(nn.Module):
     def __init__(
         self,
-        adjacency: Tensor,
+        adjacency: Tensor | ArrayLike,
         num_classes: int,
         num_subjects: int,
         num_nodes: int = 62,

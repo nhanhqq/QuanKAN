@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 from pathlib import Path
 
 import numpy as np
@@ -185,8 +184,8 @@ def train_fold(
         if validation["accuracy"] > best_accuracy:
             best_accuracy = validation["accuracy"]
             best_epoch = epoch + 1
-            best_model_state = copy.deepcopy(model.state_dict())
-            best_loss_state = copy.deepcopy(loss_weights.state_dict())
+            best_model_state = _cpu_state_dict(model)
+            best_loss_state = _cpu_state_dict(loss_weights)
             best_quantum_strength = quantum_strength
 
         if (epoch + 1) % 10 == 0 or epoch + 1 == settings["epochs"]:

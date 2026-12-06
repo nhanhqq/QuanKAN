@@ -30,16 +30,19 @@ class RobustEEGAugment:
         if not valid_steps.any():
             return x
         valid = valid_steps[:, None, None]
+        gen_device = generator.device if generator is not None else x.device
         scale = x[valid_steps].std(unbiased=False).clamp_min(1e-3)
         gain = 1.0 + (2.0 * torch.rand((), generator=generator) - 1.0) * self.gain
         noise = torch.randn(
-            x.shape, dtype=x.dtype, device=x.device, generator=generator
-        ) * (self.noise_std * scale)
+            x.shape, dtype=x.dtype, device=gen_device, generator=generator
+        ).to(device=x.device) * (self.noise_std * scale)
         x = torch.where(valid, x * gain + noise, x)
 
         if self.channel_drop > 0:
             keep_channels = (
-                torch.rand(x.size(1), device=x.device, generator=generator)
+                torch.rand(x.size(1), device=gen_device, generator=generator).to(
+                    device=x.device
+                )
                 >= self.channel_drop
             )
             if not keep_channels.any():

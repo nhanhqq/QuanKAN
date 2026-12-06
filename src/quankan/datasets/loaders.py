@@ -1,4 +1,4 @@
-"""Load the four precomputed DE-LDS datasets used in the paper."""
+"""Load the four precomputed EEG differential-entropy datasets used in the paper."""
 
 from __future__ import annotations
 
@@ -115,7 +115,7 @@ def _as_time_nodes_bands(data: np.ndarray) -> np.ndarray:
 
 def _pad_trials(trials: list[np.ndarray]) -> np.ndarray:
     if not trials:
-        raise ValueError("no DE-LDS trials were loaded")
+        raise ValueError("no EEG trials were loaded")
     max_steps = max(trial.shape[0] for trial in trials)
     padded = np.zeros((len(trials), max_steps, 62, 5), dtype=np.float32)
     for index, trial in enumerate(trials):
@@ -133,7 +133,11 @@ def _mat_trial_keys(contents: dict, count: int, filename: str) -> list[str]:
 def _load_seediv_session(session_dir: str, session_id: int):
     trials, labels, subjects = [], [], []
     filenames = sorted(
-        (name for name in os.listdir(session_dir) if name.endswith(".mat")),
+        (
+            name
+            for name in os.listdir(session_dir)
+            if name.endswith(".mat") and not name.startswith(".")
+        ),
         key=lambda name: int(Path(name).stem.split("_")[0]),
     )
     for filename in filenames:
@@ -187,7 +191,7 @@ def load_seed(root: str, session_ids: tuple[int, ...] = (1, 2, 3)):
     filenames = [
         name
         for name in os.listdir(feature_dir)
-        if name.endswith(".mat") and name != "label.mat"
+        if name.endswith(".mat") and name != "label.mat" and not name.startswith(".")
     ]
     by_subject: dict[int, list[str]] = {}
     for filename in filenames:
@@ -229,7 +233,11 @@ def load_seedv(root: str, *, trust_archive: bool = False):
     if not os.path.isdir(feature_dir):
         raise FileNotFoundError(feature_dir)
     filenames = sorted(
-        (name for name in os.listdir(feature_dir) if name.endswith("_123.npz")),
+        (
+            name
+            for name in os.listdir(feature_dir)
+            if name.endswith("_123.npz") and not name.startswith(".")
+        ),
         key=lambda name: int(name.split("_")[0]),
     )
     trials, labels, subjects = [], [], []
@@ -263,7 +271,11 @@ def load_seedvii(root: str):
         raise FileNotFoundError(feature_dir)
     names = {name: index for index, name in enumerate(SEED_VII_CLASSES)}
     filenames = sorted(
-        (name for name in os.listdir(feature_dir) if name.endswith(".mat")),
+        (
+            name
+            for name in os.listdir(feature_dir)
+            if name.endswith(".mat") and not name.startswith(".")
+        ),
         key=lambda name: int(Path(name).stem),
     )
     trials, labels, subjects = [], [], []

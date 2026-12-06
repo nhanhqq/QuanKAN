@@ -63,9 +63,11 @@ def supervised_contrastive_loss(
     embeddings: Tensor, labels: Tensor, temperature: float = 0.07
 ) -> Tensor:
     """Outer-log supervised contrastive loss over same-emotion positives."""
+    batch_size = embeddings.shape[0]
+    if batch_size < 2:
+        return embeddings.sum() * 0.0
     normalized = F.normalize(embeddings, p=2, dim=1, eps=1e-12)
     similarities = normalized @ normalized.T / temperature
-    batch_size = embeddings.shape[0]
     self_mask = torch.eye(batch_size, device=embeddings.device, dtype=torch.bool)
     nonself = ~self_mask
     logits = similarities.masked_fill(self_mask, -torch.inf)

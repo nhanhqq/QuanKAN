@@ -235,12 +235,7 @@ Trial-level source-only LOSO performance (mean ± population SD across held-out 
 If you use this codebase or reference **QuanKAN** in your research, please consider citing our manuscript:
 
 ```bibtex
-@article{hoang2026quankan,
-  title={QuanKAN: Spectrum-Conditioned Feature Enhancement for Cross-Subject EEG Emotion Recognition},
-  author={Hoang, Quang Nhan and Dang, Duc Ngoc Minh},
-  journal={Information Fusion (Submitted)},
-  year={2026}
-}
+Coming soon
 ```
 
 ---
